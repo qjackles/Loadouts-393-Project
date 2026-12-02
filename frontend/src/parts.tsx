@@ -90,17 +90,17 @@ export function Products({ id, owner, revision, changed }: { id: string; owner: 
     <ErrorText text={error}/>
   </section>;
 }
-function FeedbackList({ label, entries, signedIn, submit, busy }: {
-  label: 'Comments'|'Reviews'; entries: Feedback[]; signedIn: boolean; submit: (body:string)=>Promise<boolean>; busy: boolean;
+function CommentsList({ entries, signedIn, submit, busy }: {
+  entries: Feedback[] | undefined; signedIn: boolean; submit: (body:string)=>Promise<boolean>; busy: boolean;
 }) {
   const [body,setBody] = useState('');
-  const noun=label==='Comments'?'comment':'review';
-  return <div><h3>{label}</h3>
-    {entries.length===0&&<p>No {label.toLowerCase()} yet.</p>}
-    {entries.map(x=><article className="feedback" key={x.id}><strong>@{x.username}</strong><p>{x.body}</p></article>)}
+  const comments=Array.isArray(entries)?entries:[];
+  return <div><h3>Comments</h3>
+    {comments.length===0&&<p>No comments yet.</p>}
+    {comments.map(x=><article className="feedback" key={x.id}><strong>@{x.username}</strong><p>{x.body}</p></article>)}
     {signedIn&&<form onSubmit={async e=>{e.preventDefault();if(await submit(body))setBody('');}}>
-      <label>Write a {noun}<textarea required maxLength={3000} rows={2} value={body} onChange={e=>setBody(e.target.value)}/></label>
-      <button className="button dark small" disabled={busy||!body.trim()}>Post {noun}</button>
+      <label>Write a comment<textarea required maxLength={3000} rows={2} value={body} onChange={e=>setBody(e.target.value)}/></label>
+      <button className="button dark small" disabled={busy||!body.trim()}>Post comment</button>
     </form>}
   </div>;
 }
@@ -130,11 +130,8 @@ export function CommunityPanel({ id, signedIn, signIn, authRevision }: {
   return <section className="products community"><h2>Community</h2>
     {value?<><div className="action-row"><button className="button outline small" aria-pressed={signedIn&&value.liked} disabled={busy} onClick={()=>void send('like',signedIn&&value.liked?'DELETE':'PUT')}>{signedIn&&value.liked?'Unlike':'Like'} ({value.likes})</button>
       <button className="button outline small" aria-pressed={signedIn&&value.bookmarked} disabled={busy} onClick={()=>void send('bookmark',signedIn&&value.bookmarked?'DELETE':'PUT')}>{signedIn&&value.bookmarked?'Remove bookmark':'Bookmark'}</button></div>
-      {!signedIn&&<p>Sign in to comment or review.</p>}
-      <div className="field-pair">
-        <FeedbackList label="Comments" entries={value.comments} signedIn={signedIn} busy={busy} submit={body=>send('comments','POST',{body})}/>
-        <FeedbackList label="Reviews" entries={value.reviews} signedIn={signedIn} busy={busy} submit={body=>send('reviews','POST',{body})}/>
-      </div>
+      {!signedIn&&<p>Sign in to comment.</p>}
+      <CommentsList entries={value.comments} signedIn={signedIn} busy={busy} submit={body=>send('comments','POST',{body})}/>
     </>:!error?<p role="status">Loading community activity…</p>:<button className="button outline small" onClick={()=>{setError('');setRevision(x=>x+1);}}>Retry</button>}
     <ErrorText text={error}/>
   </section>;

@@ -10,7 +10,7 @@ export type ProductFields = {
 };
 export type Product = ProductFields & { id: string };
 export type Feedback = { id: string; username: string; body: string; createdAt: string };
-export type Community = { likes: number; liked: boolean; bookmarked: boolean; comments: Feedback[]; reviews: Feedback[] };
+export type Community = { likes: number; liked: boolean; bookmarked: boolean; comments: Feedback[] };
 export type Profile = { id: string; username: string; displayName: string | null; bio: string | null; privateProfile: boolean; loadouts: Loadout[] };
 export const categories = ['Cooking', 'Outdoors', 'Technology', 'Photography', 'Fitness', 'Other'];
 export const usd = (amount: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
