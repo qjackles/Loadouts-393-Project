@@ -211,14 +211,45 @@ class Demo2IntegrationTest {
   @Test void suggestionsUseSimilarProductsAndExcludeDraftsAndTheCurrentLoadout() throws Exception {
     var owner=register();String name="Mixer "+UUID.randomUUID();
     String source=loadout(owner,"Source",null,false,List.of(Map.of("name",name)));
-    String candidate=loadout(owner,"Related",null,false,List.of(Map.of("name",name.toUpperCase(java.util.Locale.ROOT))));
+    String candidate=loadout(owner,"Related",null,false,List.of(Map.of("name",name.toUpperCase(java.util.Locale.ROOT)+"!")));
     loadout(owner,"Draft",null,true,List.of(Map.of("name",name)));
+    String hidden=loadout(owner,"Hidden",null,false,List.of(Map.of("name",name)));
+    send(patch("/api/loadouts/"+hidden+"/visibility"),owner.session(),Map.of("visibility","private"))
+        .andExpect(status().isOk());
     var privateOwner=register();
     loadout(privateOwner,"Private result",null,false,List.of(Map.of("name",name)));
     send(put("/api/profiles/me"),privateOwner.session(),Map.of("privateProfile",true)).andExpect(status().isOk());
     String unrelated=loadout(owner,"Unrelated",null,false,List.of(Map.of("name",UUID.randomUUID().toString())));
-    find("/api/loadouts/"+source+"/suggestions",null).andExpect(jsonPath("$[*].id",contains(candidate)));
+    find("/api/loadouts/"+source+"/suggestions",null)
+        .andExpect(jsonPath("$[*].id",contains(candidate)))
+        .andExpect(jsonPath("$[0].title").value("Related"))
+        .andExpect(jsonPath("$[0].ownerUsername").value(owner.username()));
     find("/api/loadouts/"+unrelated+"/suggestions",null).andExpect(jsonPath("$",hasSize(0)));
+  }
+
+  @Test void suggestionsRankCategoryBeforeProductOverlapAndLimitResults() throws Exception {
+    var owner=register();String token=UUID.randomUUID().toString();
+    String source=loadout(owner,"Suggestion source "+token,"Photography",false,
+        List.of(Map.of("name","Trail-Camera! "+token,"price",100)));
+    String sameShared=loadout(owner,"Same category and product "+token,"Photography",false,
+        List.of(Map.of("name","Trail Camera "+token,"price",900)));
+    String sameOther=loadout(owner,"Same category only "+token,"Photography",false,
+        List.of(Map.of("name","Tripod "+token,"price",100)));
+    String crossShared=loadout(owner,"Shared product only "+token,"Outdoors",false,
+        List.of(Map.of("name","Trail Camera "+token,"price",100)));
+    var rows=json(find("/api/loadouts/"+source+"/suggestions",null).andExpect(status().isOk()));
+    assertThat(rows.size()).isLessThanOrEqualTo(4);
+    assertThat(rows.get(0).path("id").asText()).isEqualTo(sameShared);
+    assertThat(rows.get(1).path("id").asText()).isEqualTo(sameOther);
+    assertThat(rows.get(2).path("id").asText()).isEqualTo(crossShared);
+    assertThat(rows.toString()).doesNotContain(source);
+    assertThat(rows.get(0).path("category").asText()).isEqualTo("Photography");
+    assertThat(rows.get(0).path("knownTotal").asDouble()).isEqualTo(900);
+    assertThat(rows.get(0).path("ownerUsername").asText()).isEqualTo(owner.username());
+    for(int i=0;i<3;i++)
+      loadout(owner,"Additional suggestion "+i+" "+token,"Photography",false,
+          List.of(Map.of("name","Accessory "+i+" "+token)));
+    find("/api/loadouts/"+source+"/suggestions",null).andExpect(jsonPath("$",hasSize(4)));
   }
 
   private Account register() throws Exception {

@@ -99,36 +99,6 @@ public class LoadoutService {
           && (min==null || l.knownTotal().compareTo(min)>=0) && (max==null || l.knownTotal().compareTo(max)<=0))
       .sorted(order.thenComparing(LoadoutResponse::id)).toList();
   }
-  @Transactional(readOnly=true) public List<LoadoutResponse> suggestions(UUID id,UUID actor){
-    Loadout row=access.readable(id,actor);
-    if(!LoadoutAccess.publicRead(row)) return List.of();
-    List<Loadout> candidates=loadouts.findPublic().stream().filter(l->!id.equals(l.getId())).toList();
-    Map<UUID,List<Product>> entries=groupProducts(candidates);
-    List<Product> source=products.findByLoadoutIdOrderByCreatedAtAsc(id);
-    Set<String> names=names(source);
-    LoadoutResponse current=map(row,source);
-    record Ranked(LoadoutResponse summary,double score){}
-    return candidates.stream().map(candidate->{
-      var parts=entries.getOrDefault(candidate.getId(),List.of());
-      var summary=map(candidate,parts);
-      var other=names(parts);
-      long shared=other.stream().filter(names::contains).count();
-      var category=normalize(row.getCategory());
-      double score=!category.isEmpty() && category.equals(normalize(candidate.getCategory()))?3:0;
-      if(shared>0) score+=2.0*shared/(names.size()+other.size()-shared);
-      if(score>0 && fullyPriced(current) && fullyPriced(summary)){
-        double a=current.knownTotal().doubleValue(),b=summary.knownTotal().doubleValue();
-        score+=Math.max(0,1-Math.abs(a-b)/Math.max(1,Math.max(a,b)));
-      }
-      return new Ranked(summary,score);
-    }).filter(r->r.score()>0).sorted(Comparator.comparingDouble(Ranked::score).reversed()
-        .thenComparing(r->r.summary().createdAt(),Comparator.reverseOrder())
-        .thenComparing(r->r.summary().id())).limit(4).map(Ranked::summary).toList();
-  }
-  private static boolean fullyPriced(LoadoutResponse l){return l.pricedCount()>0 && l.missingPriceCount()==0;}
-  private static Set<String> names(List<Product> p){
-    return p.stream().map(x->normalize(x.getName()).replaceAll("\\s+"," ")).collect(Collectors.toSet());
-  }
   List<LoadoutResponse> summaries(List<Loadout> rows){
     var grouped=groupProducts(rows);
     return rows.stream().map(l->map(l,grouped.getOrDefault(l.getId(),List.of()))).toList();
@@ -138,7 +108,7 @@ public class LoadoutService {
     return products.findForLoadouts(rows.stream().map(Loadout::getId).toList()).stream()
         .collect(Collectors.groupingBy(p->p.getLoadout().getId()));
   }
-  private static LoadoutResponse map(Loadout l,List<Product> parts){
+  static LoadoutResponse map(Loadout l,List<Product> parts){
     var priced=parts.stream().map(Product::getPrice).filter(Objects::nonNull).toList();
     BigDecimal total=priced.isEmpty()?null:priced.stream().reduce(BigDecimal.ZERO,BigDecimal::add);
     return new LoadoutResponse(l.getId(),l.getTitle(),l.getDescription(),l.getCategory(),l.getOwner().getId(),

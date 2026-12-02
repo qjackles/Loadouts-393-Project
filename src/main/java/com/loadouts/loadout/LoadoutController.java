@@ -13,7 +13,10 @@ import static com.loadouts.loadout.LoadoutDtos.*;
 @RequestMapping("/api/loadouts")
 public class LoadoutController {
   private final LoadoutService service;
-  public LoadoutController(LoadoutService service){this.service=service;}
+  private final LoadoutSuggestionService suggestions;
+  public LoadoutController(LoadoutService service,LoadoutSuggestionService suggestions){
+    this.service=service;this.suggestions=suggestions;
+  }
   @PostMapping @ResponseStatus(HttpStatus.CREATED)
   public LoadoutResponse create(@RequestBody CreateLoadoutRequest body,HttpServletRequest request){
     return service.create(actor(request),body);
@@ -38,6 +41,6 @@ public class LoadoutController {
   @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
   public void delete(@PathVariable UUID id,HttpServletRequest request){service.delete(id,actor(request));}
   @GetMapping("/{id}/suggestions") public List<LoadoutResponse> suggestions(@PathVariable UUID id,HttpServletRequest request){
-    return service.suggestions(id,actor(request));
+    return suggestions.suggestions(id,actor(request));
   }
 }

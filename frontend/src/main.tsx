@@ -304,9 +304,13 @@ function EditProductsPage({ id,user,changed }: {id:string;user:User;changed:()=>
     </form></div>
   </section>;
 }
+function SimilarLoadouts({id,revision}:{id:string;revision:number}){
+  const suggestions=useData<Loadout[]>(byId(id)+'/suggestions',revision);
+  if(!suggestions.data?.length)return null;
+  return <section className="products similar-loadouts"><h2>Similar Loadouts</h2><Cards items={suggestions.data} empty=""/></section>;
+}
 function Details({ id,user,revision,changed,signIn }: {id:string;user:User|null;revision:number;changed:()=>void;signIn:()=>void}) {
   const {data,loading,error}=useData<Loadout>(byId(id),revision);
-  const suggestions=useData<Loadout[]>(byId(id)+'/suggestions',revision);
   const [removeError,setRemoveError]=useState('');
   const [visibilityNote,setVisibilityNote]=useState('');
   const [busy,setBusy]=useState(false);
@@ -344,7 +348,7 @@ function Details({ id,user,revision,changed,signIn }: {id:string;user:User|null;
       <ErrorText text={removeError}/>
       <Products id={id} revision={revision} editHref={owner?'#products/'+id:undefined}/>
       {data.publiclyVisible&&<CommunityPanel id={id} signedIn={!!user} canReact={!owner} signIn={signIn} authRevision={user?.id||''}/>}
-      {!!suggestions.data?.length&&<section className="products"><h2>Related loadouts</h2><Cards items={suggestions.data} empty=""/></section>}
+      <SimilarLoadouts id={id} revision={revision}/>
     </>}
   </section>;
 }
