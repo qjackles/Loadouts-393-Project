@@ -1,7 +1,7 @@
 import React, { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowLeft, Layers, LogOut, Plus, Search, X } from 'lucide-react';
-import { api, ApiError, byId, categories, message, type Loadout, type ProductFields, type Profile, type User } from './api';
+import { api, ApiError, byId, categories, message, usd, type Loadout, type Product, type ProductFields, type Profile, type User } from './api';
 import { Cards, CommunityPanel, emptyProduct, ErrorText, Price, ProductFieldsEditor, Products, useData } from './parts';
 import './style.css';
 
@@ -83,42 +83,135 @@ function Listing({ page, revision }: {page:'mine'|'bookmarks'; revision:number})
   return <section className="page"><h1>{page==='mine'?'My loadouts':'Bookmarks'}</h1><ErrorText text={error}/>
     {loading?<p role="status">Loading…</p>:data&&<Cards items={data} empty={page==='mine'?'You have no saved loadouts.':'You have no bookmarks yet.'}/>}</section>;
 }
-function Editor({ existing, changed }: { existing?:Loadout; changed:()=>void }) {
-  const [products,setProducts]=useState<{key:number; fields:ProductFields}[]>([]);
+type PendingProduct = {key:number; fields:ProductFields};
+type LoadoutInfo = {title:string; category:string; description:string};
+
+function productIssue(fields:ProductFields):string|null {
+  if(!fields.name.trim()) return 'Add a product name.';
+  if(fields.name.trim().length>120) return 'Product name must be 120 characters or fewer.';
+  for(const [label,value] of [['Store link',fields.url],['Image URL',fields.imageUrl]] as const) {
+    if(value) {
+      try {
+        const url=new URL(value);
+        if(!['http:','https:'].includes(url.protocol) || !url.hostname || url.username || url.password || value.length>2048)
+          return `${label} must be a valid http or https URL.`;
+      } catch { return `${label} must be a valid http or https URL.`; }
+    }
+  }
+  if(fields.store && fields.store.trim().length>120) return 'Storefront must be 120 characters or fewer.';
+  if(fields.note && fields.note.trim().length>1000) return 'Note must be 1000 characters or fewer.';
+  if(fields.price!==null && (!Number.isFinite(fields.price) || fields.price<0 || fields.price>9999999999.99
+      || Math.abs(fields.price*100-Math.round(fields.price*100))>0.000001))
+    return 'Enter a nonnegative USD price with at most two decimal places.';
+  return null;
+}
+
+function CreateFlow({ step, changed }: {step:string; changed:()=>void}) {
+  const [info,setInfo]=useState<LoadoutInfo>({title:'',category:'',description:''});
+  const [approved,setApproved]=useState(false);
+  const [products,setProducts]=useState<PendingProduct[]>([]);
   const counter=React.useRef(0);
+  const [selected,setSelected]=useState<number|null>(null);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const productPage=step==='products' && approved;
+  const selectedProduct=products.find(p=>p.key===selected);
+  function approve(e:FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if(!info.title.trim()) {setError('Enter a loadout name.');return;}
+    setApproved(true);setError('');location.hash='create/products';
+  }
+  function addProduct(){
+    if(products.length>=50)return;
+    const key=counter.current++;
+    setProducts(old=>[...old,{key,fields:{...emptyProduct}}]);setSelected(key);setError('');
+  }
+  function removeProduct(key:number){
+    const remaining=products.filter(p=>p.key!==key);
+    setProducts(remaining);
+    if(selected===key)setSelected(remaining[0]?.key??null);
+    setError('');
+  }
   async function submit(e:FormEvent<HTMLFormElement>){
-    e.preventDefault(); const fields = new FormData(e.currentTarget);
+    e.preventDefault();
     const submitter=(e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;
     const draft=submitter?.value === 'draft';
-    const input={...Object.fromEntries(fields),draft,...(!existing?{products:products.map(p=>p.fields)}:{})};
+    if(!info.title.trim()){setError('Enter a loadout name.');location.hash='create';return;}
+    if(!draft && products.length===0){setError('Add at least one product before publishing.');return;}
+    for(let i=0;i<products.length;i++){
+      const issue=productIssue(products[i].fields);
+      if(issue){setSelected(products[i].key);setError(`Product ${i+1}: ${issue}`);return;}
+    }
     setError('');setBusy(true);
     try{
-      const result=await api<Loadout>(existing?byId(existing.id):'/loadouts',existing?'PUT':'POST',input);
+      const result=await api<Loadout>('/loadouts','POST',{...info,title:info.title.trim(),draft,products:products.map(p=>p.fields)});
       changed();location.hash='loadout/'+result.id;
     }catch(e){setError(message(e));}finally{setBusy(false);}
   }
-  return <section className="page editor"><a href={existing?'#loadout/'+existing.id:'#mine'} className="back"><ArrowLeft size={16}/> Back</a>
-    <h1>{existing?'Edit loadout':'Create a loadout'}</h1>
-    <form onSubmit={submit} className="editor-form">
-      <label>Collection title<input name="title" required maxLength={120} defaultValue={existing?.title}/></label>
-      <label>Category<select name="category" defaultValue={existing?.category||''}><option value="">Choose a category (optional)</option>
-        {existing?.category&&!categories.includes(existing.category)&&<option>{existing.category}</option>}{optionCategories}</select></label>
-      <label>Description<textarea name="description" maxLength={5000} rows={4} defaultValue={existing?.description||''}/></label>
-      {!existing&&<section><h2>Products</h2><p>Product links, prices, and availability can be left blank.</p>
-        {products.map((p,i)=><fieldset className="product-fields" key={p.key}><legend>Product {i+1}</legend>
-          <ProductFieldsEditor value={p.fields} change={fields=>setProducts(old=>old.map(x=>x.key===p.key?{...x,fields}:x))}/>
-          <button type="button" className="button outline small" onClick={()=>setProducts(old=>old.filter(x=>x.key!==p.key))}>Remove product {i+1}</button></fieldset>)}
-        <button type="button" disabled={products.length>=50||busy} className="button outline small" onClick={()=>setProducts(old=>[...old,{key:counter.current++,fields:emptyProduct}])}>Add a product</button>
-      </section>}
+  if(!productPage)return <section className="page editor"><a href="#mine" className="back"><ArrowLeft size={16}/> Back</a>
+    <div className="eyebrow">STEP 1 OF 2 · LOADOUT DETAILS</div><h1>Create a loadout</h1>
+    <form onSubmit={approve} className="editor-form">
+      <label>Collection title<input required maxLength={120} value={info.title} onChange={e=>setInfo({...info,title:e.target.value})}/></label>
+      <label>Category<select value={info.category} onChange={e=>setInfo({...info,category:e.target.value})}><option value="">Choose a category (optional)</option>{optionCategories}</select></label>
+      <label>Description<textarea maxLength={5000} rows={4} value={info.description} onChange={e=>setInfo({...info,description:e.target.value})}/></label>
+      <ErrorText text={error}/><div className="form-footer"><button className="button dark" type="submit">Continue to products</button></div>
+    </form>
+  </section>;
+  return <section className="page create-products"><a href="#create" className="back"><ArrowLeft size={16}/> Back to loadout details</a>
+    <div className="eyebrow">STEP 2 OF 2 · PRODUCTS</div><h1>Add products</h1>
+    <p className="intro">{info.title} {info.category&&`· ${info.category}`}</p>
+    <div className="create-products-layout"><aside className="create-products-sidebar" aria-label="Products in this loadout">
+      <div className="create-products-sidebar-heading"><h2>Products <span>{products.length}</span></h2>
+        <button type="button" className="button outline small" disabled={busy||products.length>=50} onClick={addProduct}><Plus size={16}/> Add product</button></div>
+      {products.length===0&&<p className="product-empty">Add a product to start building this loadout.</p>}
+      <div className="create-products-list">{products.map((p,i)=><button type="button" key={p.key}
+        className={'create-product-preview'+(selected===p.key?' selected':'')} aria-pressed={selected===p.key}
+        onClick={()=>{setSelected(p.key);setError('');}}>
+        <span className="create-product-preview-icon"><Layers size={19}/></span>
+        <span className="create-product-preview-copy"><strong>{p.fields.name.trim()||`Product ${i+1}`}</strong>
+          <small>{p.fields.store?.trim()||'Store not specified'} · {p.fields.price===null?'Price unavailable':Number.isFinite(p.fields.price)?usd(p.fields.price):'Check price'}</small>
+          <small>{productIssue(p.fields)?'Needs details':'Ready to publish'}</small></span>
+      </button>)}</div>
+    </aside><form className="create-product-editor" onSubmit={submit} noValidate>
+      {selectedProduct?<><div className="create-product-editor-heading"><div><h2>Edit product {products.indexOf(selectedProduct)+1}</h2>
+        <p>Changes are kept when you select another product.</p></div>
+        <button type="button" className="button outline small" disabled={busy} onClick={()=>removeProduct(selectedProduct.key)}>Remove</button></div>
+        <ProductFieldsEditor key={selectedProduct.key} value={selectedProduct.fields}
+          change={fields=>setProducts(old=>old.map(p=>p.key===selectedProduct.key?{...p,fields}:p))}/>
+      </>:<div className="create-product-editor-empty"><Layers size={32}/><h2>Select a product</h2>
+        <p>Choose a preview in the sidebar to edit it, or add a new product.</p></div>}
+      <ErrorText text={error}/><p className="fine">Product name is required. Links, prices, availability, and images are optional. Nothing is saved until you choose an action below.</p>
+      <div className="form-footer"><button type="submit" value="draft" className="button outline" disabled={busy}>Save draft</button>
+        <button type="submit" value="publish" className="button dark" disabled={busy}>Publish loadout</button></div>
+    </form></div>
+  </section>;
+}
+
+function Editor({ existing, changed }: { existing:Loadout; changed:()=>void }) {
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  async function submit(e:FormEvent<HTMLFormElement>){
+    e.preventDefault(); const fields=new FormData(e.currentTarget);
+    const submitter=(e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;
+    const draft=submitter?.value==='draft';
+    setError('');setBusy(true);
+    try{
+      const result=await api<Loadout>(byId(existing.id),'PUT',{...Object.fromEntries(fields),draft});
+      changed();location.hash='loadout/'+result.id;
+    }catch(e){setError(message(e));}finally{setBusy(false);}
+  }
+  return <section className="page editor"><a href={'#loadout/'+existing.id} className="back"><ArrowLeft size={16}/> Back</a>
+    <h1>Edit loadout</h1><form onSubmit={submit} className="editor-form">
+      <label>Collection title<input name="title" required maxLength={120} defaultValue={existing.title}/></label>
+      <label>Category<select name="category" defaultValue={existing.category||''}><option value="">Choose a category (optional)</option>
+        {existing.category&&!categories.includes(existing.category)&&<option>{existing.category}</option>}{optionCategories}</select></label>
+      <label>Description<textarea name="description" maxLength={5000} rows={4} defaultValue={existing.description||''}/></label>
       <p className="fine">Drafts are visible only to you. A private profile also hides your published loadouts from other users.</p>
       <ErrorText text={error}/><div className="form-footer">
         <button disabled={busy} className="button outline" type="submit" value="draft">Save draft</button>
-        <button disabled={busy} className="button dark" type="submit" value="publish">{existing&&!existing.draft?'Save and keep published':'Publish loadout'}</button>
+        <button disabled={busy} className="button dark" type="submit" value="publish">{!existing.draft?'Save and keep published':'Publish loadout'}</button>
       </div>
-    </form>
-  </section>;
+    </form></section>;
 }
 function EditPage({ id,user,changed }: {id:string;user:User;changed:()=>void}){
   const {data,loading,error}=useData<Loadout>(byId(id));
@@ -126,17 +219,105 @@ function EditPage({ id,user,changed }: {id:string;user:User;changed:()=>void}){
   if(!data||data.ownerId!==user.id)return <section className="page"><ErrorText text={error||'Only the creator can edit this loadout.'}/></section>;
   return <Editor key={id} existing={data} changed={changed}/>;
 }
-function Details({ id,user,revision,changed,signIn }: {id:string;user:User|null;revision:number;changed:()=>void;signIn:()=>void}) {
-  const [detailRevision,refresh]=useState(0);
-  const {data,loading,error}=useData<Loadout>(byId(id),revision);
-  const [summary,setSummary]=useState<Loadout|null>(null);
-  const suggestions=useData<Loadout[]>(byId(id)+'/suggestions',revision+detailRevision);
-  const [removeError,setRemoveError]=useState('');
+type EditableProduct = PendingProduct & {id:string|null; dirty:boolean};
+function EditProductsPage({ id,user,changed }: {id:string;user:User;changed:()=>void}) {
+  const loadout=useData<Loadout>(byId(id));
+  const owner=loadout.data?.ownerId===user.id;
+  const source=useData<Product[]>(owner?byId(id)+'/products':null);
+  const [items,setItems]=useState<EditableProduct[]>([]);
+  const [removed,setRemoved]=useState<string[]>([]);
+  const [selected,setSelected]=useState<number|null>(null);
   const [busy,setBusy]=useState(false);
-  useEffect(()=>{if(data)setSummary(data);},[data]);
-  async function productChanged(){
-    refresh(x=>x+1);
-    try{setSummary(await api<Loadout>(byId(id)));}catch(e){setRemoveError(message(e));}
+  const [error,setError]=useState('');
+  const counter=React.useRef(0);
+  useEffect(()=>{
+    if(source.data){
+      const initial=source.data.map(p=>({key:counter.current++,id:p.id,fields:p as ProductFields,dirty:false}));
+      setItems(initial);setSelected(initial[0]?.key??null);
+    }
+  },[source.data]);
+  const current=items.find(p=>p.key===selected);
+  const pending=items.some(p=>p.dirty)||removed.length>0;
+  function addProduct(){
+    if(items.length>=50)return;
+    const key=counter.current++;
+    setItems(old=>[...old,{key,id:null,fields:{...emptyProduct},dirty:true}]);setSelected(key);setError('');
+  }
+  function removeProduct(item:EditableProduct){
+    if(item.id)setRemoved(old=>[...old,item.id!]);
+    const remaining=items.filter(p=>p.key!==item.key);
+    setItems(remaining);setSelected(remaining[0]?.key??null);setError('');
+  }
+  async function saveAll(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();
+    for(let i=0;i<items.length;i++){
+      const issue=productIssue(items[i].fields);
+      if(issue){setSelected(items[i].key);setError(`Product ${i+1}: ${issue}`);return;}
+    }
+    setBusy(true);setError('');
+    const path=byId(id)+'/products';
+    try{
+      for(const item of items.filter(p=>p.dirty)){
+        try {
+          const saved=await api<Product>(path+(item.id?'/'+item.id:''),item.id?'PUT':'POST',item.fields);
+          setItems(old=>old.map(p=>p.key===item.key?{...p,id:saved.id,fields:saved,dirty:false}:p));
+        } catch(e){setSelected(item.key);throw e;}
+      }
+      for(const productId of removed){
+        await api(path+'/'+productId,'DELETE');
+        setRemoved(old=>old.filter(x=>x!==productId));
+      }
+      changed();location.hash='loadout/'+id;
+    }catch(e){setError(message(e)+' Some earlier changes may have saved; review and try again.');}
+    finally{setBusy(false);}
+  }
+  if(loadout.loading||(owner&&(source.loading||!source.data&&!source.error)))return <p className="page" role="status">Loading products…</p>;
+  if(!loadout.data||!owner)return <section className="page"><ErrorText text={loadout.error||'Only the creator can edit these products.'}/></section>;
+  if(source.error)return <section className="page"><a className="back" href={'#loadout/'+id}><ArrowLeft size={16}/> Back to loadout</a>
+    <ErrorText text={source.error}/></section>;
+  return <section className="page create-products"><a href={'#loadout/'+id} className="back"
+    onClick={e=>{if(pending&&!confirm('Leave without saving product changes?'))e.preventDefault();}}><ArrowLeft size={16}/> Back to loadout</a>
+    <div className="eyebrow">EDIT PRODUCTS</div><h1>{loadout.data.title}</h1>
+    <p className="intro">Select a product to edit it. Changes stay here until you save.</p>
+    <div className="create-products-layout"><aside className="create-products-sidebar" aria-label="Products in this loadout">
+      <div className="create-products-sidebar-heading"><h2>Products <span>{items.length}</span></h2>
+        <button type="button" className="button outline small" disabled={busy||items.length>=50} onClick={addProduct}><Plus size={16}/> Add product</button></div>
+      {items.length===0&&<p className="product-empty">No products yet. Add one to this loadout.</p>}
+      <div className="create-products-list">{items.map((p,i)=><button type="button" key={p.key} disabled={busy}
+        className={'create-product-preview'+(selected===p.key?' selected':'')} aria-pressed={selected===p.key}
+        onClick={()=>{setSelected(p.key);setError('');}}>
+        <span className="create-product-preview-icon"><Layers size={19}/></span>
+        <span className="create-product-preview-copy"><strong>{p.fields.name.trim()||`Product ${i+1}`}</strong>
+          <small>{p.fields.store?.trim()||'Store not specified'} · {p.fields.price===null?'Price unavailable':Number.isFinite(p.fields.price)?usd(p.fields.price):'Check price'}</small>
+          <small>{productIssue(p.fields)?'Needs details':p.dirty?'Unsaved changes':'Saved'}</small></span>
+      </button>)}</div>
+    </aside><form className="create-product-editor" onSubmit={saveAll} noValidate>
+      {current?<><div className="create-product-editor-heading"><div><h2>Edit product {items.indexOf(current)+1}</h2>
+        <p>Switching products keeps your edits here until you save.</p></div>
+        <button type="button" className="button outline small" disabled={busy} onClick={()=>removeProduct(current)}>Remove</button></div>
+        <fieldset className="create-product-inputs" disabled={busy}><ProductFieldsEditor key={current.key} value={current.fields}
+          change={fields=>setItems(old=>old.map(p=>p.key===current.key?{...p,fields,dirty:true}:p))}/></fieldset>
+      </>:<div className="create-product-editor-empty"><Layers size={32}/><h2>Select a product</h2>
+        <p>Choose a preview in the sidebar to edit it, or add a new product.</p></div>}
+      <ErrorText text={error}/><p className="fine">Save changes applies all product edits and removals through the normal product endpoints.</p>
+      <div className="form-footer"><button type="submit" className="button dark" disabled={busy}>{busy?'Saving…':'Save changes'}</button></div>
+    </form></div>
+  </section>;
+}
+function Details({ id,user,revision,changed,signIn }: {id:string;user:User|null;revision:number;changed:()=>void;signIn:()=>void}) {
+  const {data,loading,error}=useData<Loadout>(byId(id),revision);
+  const suggestions=useData<Loadout[]>(byId(id)+'/suggestions',revision);
+  const [removeError,setRemoveError]=useState('');
+  const [visibilityNote,setVisibilityNote]=useState('');
+  const [busy,setBusy]=useState(false);
+  async function changeVisibility(visibility:'private'|'public'){
+    setBusy(true);setRemoveError('');setVisibilityNote('');
+    try{
+      const updated=await api<Loadout>(byId(id)+'/visibility','PATCH',{visibility});
+      if(visibility==='public'&&!updated.publiclyVisible)
+        setVisibilityNote('This loadout is published, but your private profile still hides it from other people. Make your profile public to share it.');
+      changed();
+    }catch(e){setRemoveError(message(e));}finally{setBusy(false);}
   }
   async function remove(){
     if(!confirm('Delete this loadout and its products?'))return;
@@ -147,16 +328,22 @@ function Details({ id,user,revision,changed,signIn }: {id:string;user:User|null;
   const owner=!!user && data?.ownerId===user.id;
   return <section className="page detail"><a className="back" href="#"><ArrowLeft size={16}/> Back to Discover</a>
     {loading?<p role="status">Loading loadout…</p>:!data?<ErrorText text={error||'This loadout is unavailable.'}/>:<>
-      <div className="eyebrow">{data.draft?'PRIVATE DRAFT':data.category||'COLLECTION'}</div>
+      <div className="eyebrow">{data.draft?'PRIVATE DRAFT':data.publiclyVisible?data.category||'COLLECTION':'PRIVATE LOADOUT'}</div>
       <h1>{data.title}</h1><div className="detail-author">Created by <a href={'#profile/'+data.ownerId}>@{data.ownerUsername}</a></div>
-      <p className="description">{data.description||'No description provided.'}</p>
-      <Price loadout={summary??data}/>
-      <p className="fine">Stored USD prices. Tax and shipping are excluded.</p>
-      {owner&&<div className="action-row"><a className="button outline small" href={'#edit/'+id}>Edit loadout</a>
+      <div className="detail-overview"><p className="description">{data.description||'No description provided.'}</p>
+        <aside className="detail-total"><span className="tiny-tag">LOADOUT PRICE</span><Price loadout={data}/>
+          <p className="fine">Stored USD prices. Tax and shipping are excluded.</p></aside></div>
+      {owner&&<div className="action-row detail-actions"><a className="button outline small" href={'#edit/'+id}>Edit loadout</a>
+        {data.draft&&<button type="button" className="button dark small" disabled={busy} onClick={()=>void changeVisibility('public')}>Publish Draft</button>}
+        <label className="visibility-control">Visibility<select value={data.visibility} disabled={busy}
+          onChange={e=>void changeVisibility(e.target.value as 'private'|'public')}>
+          <option value="private">Private</option><option value="public">Public</option></select></label>
         <button type="button" className="button outline small" disabled={busy} onClick={()=>void remove()}>Delete loadout</button></div>}
+      {owner&&data.visibility==='public'&&!data.publiclyVisible&&!data.draft&&<p className="fine">Your private profile hides this loadout from other people.</p>}
+      {visibilityNote&&<p className="fine" role="status">{visibilityNote}</p>}
       <ErrorText text={removeError}/>
-      <Products id={id} owner={owner} revision={revision+detailRevision} changed={()=>void productChanged()}/>
-      {data.publiclyVisible&&<CommunityPanel id={id} signedIn={!!user} signIn={signIn} authRevision={user?.id||''}/>}
+      <Products id={id} revision={revision} editHref={owner?'#products/'+id:undefined}/>
+      {data.publiclyVisible&&<CommunityPanel id={id} signedIn={!!user} canReact={!owner} signIn={signIn} authRevision={user?.id||''}/>}
       {!!suggestions.data?.length&&<section className="products"><h2>Related loadouts</h2><Cards items={suggestions.data} empty=""/></section>}
     </>}
   </section>;
@@ -205,12 +392,14 @@ function App(){
   const changed=()=>setRevision(n=>n+1);
   useEffect(()=>{
     const hash=()=>{setView(currentView());window.scrollTo(0,0);};
+    const sessionExpired=()=>{setUser(null);setNotice('Your session ended. Sign in again to continue.');};
     const controller=new AbortController();
     window.addEventListener('hashchange',hash);
+    window.addEventListener('loadouts:session-expired',sessionExpired);
     api<User>('/auth/me','GET',undefined,controller.signal).then(u=>{if(!controller.signal.aborted)setUser(u);}).catch(e=>{
       if(!controller.signal.aborted&&(!(e instanceof ApiError)||e.status!==401))setNotice(message(e));
     }).finally(()=>{if(!controller.signal.aborted)setChecking(false);});
-    return ()=>{window.removeEventListener('hashchange',hash);controller.abort();};
+    return ()=>{window.removeEventListener('hashchange',hash);window.removeEventListener('loadouts:session-expired',sessionExpired);controller.abort();};
   },[]);
   function request(next=''){
     setAfterAuth(next);setAuth('login');
@@ -221,24 +410,25 @@ function App(){
     try{await api('/auth/logout','POST');setUser(null);changed();location.hash='';}
     catch(e){setNotice(message(e));}finally{setLoggingOut(false);}
   }
-  const protectedView=['mine','bookmarks','create','edit'].includes(view.page);
+  const protectedView=['mine','bookmarks','create','edit','products'].includes(view.page);
   let content:React.ReactNode;
   if(checking&&protectedView)content=<p className="page" role="status">Checking your session…</p>;
   else if(protectedView&&!user) content=<section className="page"><h1>Sign in to continue</h1><button className="button dark" onClick={()=>request()}>Sign in</button></section>;
-  else if(view.page==='create') content=<Editor key="new" changed={changed}/>;
+  else if(view.page==='create') content=<CreateFlow key="new" step={view.id} changed={changed}/>;
   else if(view.page==='edit'&&user) content=<EditPage key={view.id} id={view.id} user={user} changed={changed}/>;
+  else if(view.page==='products'&&user) content=<EditProductsPage key={view.id} id={view.id} user={user} changed={changed}/>;
   else if(view.page==='mine'||view.page==='bookmarks') content=<Listing key={view.page} page={view.page} revision={revision}/>;
   else if(view.page==='loadout'&&view.id) content=<Details key={view.id} id={view.id} user={user} revision={revision} changed={changed} signIn={()=>request()}/>;
   else if(view.page==='profile'&&view.id) content=<ProfilePage key={view.id} id={view.id} user={user} revision={revision} changed={changed}/>;
   else content=<Discover revision={revision} create={create}/>;
   return <><header className="header"><a className="brand" href="#" aria-label="Loadouts home"><span className="brand-icon"><Layers size={21}/></span>loadouts<span className="brand-dot">.</span></a>
-    <nav aria-label="Main navigation"><a href="#">Discover</a>
+    <nav aria-label="Main navigation">
       {user?<><a href="#mine">My loadouts</a><a href="#bookmarks">Bookmarks</a><a href={'#profile/'+user.id} className="username" aria-label="My profile">@{user.username}</a>
         <button type="button" className="icon-button" disabled={loggingOut} aria-label="Sign out" onClick={()=>void logout()}><LogOut size={19}/></button></>
         :<button type="button" className="text-button" disabled={checking} onClick={()=>request()}>Sign in</button>}
       <button type="button" className="button dark small" disabled={checking} onClick={create}><Plus size={16}/> Create loadout</button></nav></header>
     {notice&&<div className="notice" role="status">{notice}<button className="icon-button" onClick={()=>setNotice('')} aria-label="Dismiss"><X size={16}/></button></div>}
-    <main>{content}</main><footer><a className="brand" href="#">loadouts.</a><span>Collections for the things you love.</span></footer>
+    <main>{content}</main><footer><a className="brand" href="#">loadouts.</a></footer>
     {auth&&<AuthDialog initial={auth} close={()=>setAuth(null)} done={u=>{setUser(u);setAuth(null);if(afterAuth)location.hash=afterAuth;changed();}}/>}
   </>;
 }

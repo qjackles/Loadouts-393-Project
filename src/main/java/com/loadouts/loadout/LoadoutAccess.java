@@ -10,7 +10,7 @@ public class LoadoutAccess {
   private final LoadoutRepository loadouts;
   public LoadoutAccess(LoadoutRepository loadouts){this.loadouts=loadouts;}
   public static boolean publicRead(Loadout loadout){
-    return !loadout.isDraft() && !loadout.getOwner().isPrivateProfile();
+    return !loadout.isDraft() && !loadout.isPrivateVisibility() && !loadout.getOwner().isPrivateProfile();
   }
   public Loadout readable(UUID id, UUID actor){
     Loadout row=loadouts.findById(id).orElseThrow(()->new LoadoutNotFoundException(id));

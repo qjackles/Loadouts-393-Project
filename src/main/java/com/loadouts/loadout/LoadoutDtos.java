@@ -7,5 +7,5 @@ public final class LoadoutDtos {
   private LoadoutDtos() {}
   public record CreateLoadoutRequest(String title,String description,String category,Boolean draft,List<ProductDtos.CreateProductRequest> products) {}
   public record LoadoutResponse(UUID id,String title,String description,String category,UUID ownerId,String ownerUsername,
-      Instant createdAt,boolean draft,boolean publiclyVisible,BigDecimal knownTotal,int pricedCount,int missingPriceCount) {}
+      Instant createdAt,boolean draft,String visibility,boolean publiclyVisible,BigDecimal knownTotal,int pricedCount,int missingPriceCount) {}
 }

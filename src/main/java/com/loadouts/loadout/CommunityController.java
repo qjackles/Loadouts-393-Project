@@ -31,9 +31,5 @@ public class CommunityController {
   public CommunityService.Feedback comment(@PathVariable UUID id,@RequestBody Body body,HttpServletRequest request){
     return service.add(id,actor(request),COMMENT,body.body());
   }
-  @PostMapping("/{id}/reviews") @ResponseStatus(HttpStatus.CREATED)
-  public CommunityService.Feedback review(@PathVariable UUID id,@RequestBody Body body,HttpServletRequest request){
-    return service.add(id,actor(request),REVIEW,body.body());
-  }
   public record Body(String body){}
 }

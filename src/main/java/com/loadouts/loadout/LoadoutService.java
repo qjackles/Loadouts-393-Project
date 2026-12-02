@@ -41,6 +41,16 @@ public class LoadoutService {
     apply(row,r,row.isDraft());
     return map(row,products.findByLoadoutIdOrderByCreatedAtAsc(id));
   }
+  @Transactional public LoadoutResponse setVisibility(UUID id,UUID actor,String visibility){
+    Loadout row=access.owned(id,actor);
+    if(!"private".equals(visibility) && !"public".equals(visibility))
+      throw new IllegalArgumentException("Choose Private or Public visibility.");
+    if("public".equals(visibility)){
+      row.setPrivateVisibility(false);
+      if(row.isDraft())row.update(row.getTitle(),row.getDescription(),row.getCategory(),false);
+    }else row.setPrivateVisibility(true);
+    return map(row,products.findByLoadoutIdOrderByCreatedAtAsc(id));
+  }
   @Transactional public void delete(UUID id,UUID actor){
     Loadout row=access.owned(id,actor);
     interactions.deleteForLoadout(id);
@@ -53,7 +63,9 @@ public class LoadoutService {
     String category=optional(r.category(),"Category",80);
     if(category!=null && !CATEGORIES.contains(category) && !category.equals(row.getCategory()))
       throw new IllegalArgumentException("Choose a supported category.");
+    boolean publishing=row.isDraft() && Boolean.FALSE.equals(r.draft());
     row.update(title,optional(r.description(),"Description",5000),category,r.draft()==null?fallbackDraft:r.draft());
+    if(publishing)row.setPrivateVisibility(false);
   }
   @Transactional(readOnly=true) public LoadoutResponse getById(UUID id,UUID actor){
     return map(access.readable(id,actor),products.findByLoadoutIdOrderByCreatedAtAsc(id));
@@ -130,7 +142,8 @@ public class LoadoutService {
     var priced=parts.stream().map(Product::getPrice).filter(Objects::nonNull).toList();
     BigDecimal total=priced.isEmpty()?null:priced.stream().reduce(BigDecimal.ZERO,BigDecimal::add);
     return new LoadoutResponse(l.getId(),l.getTitle(),l.getDescription(),l.getCategory(),l.getOwner().getId(),
-        l.getOwner().getUsername(),l.getCreatedAt(),l.isDraft(),LoadoutAccess.publicRead(l),total,priced.size(),parts.size()-priced.size());
+        l.getOwner().getUsername(),l.getCreatedAt(),l.isDraft(),l.isDraft()||l.isPrivateVisibility()?"private":"public",
+        LoadoutAccess.publicRead(l),total,priced.size(),parts.size()-priced.size());
   }
   User user(UUID actor){
     if(actor==null) throw new NotLoggedInException();

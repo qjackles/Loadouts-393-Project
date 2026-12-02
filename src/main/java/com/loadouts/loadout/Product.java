@@ -16,6 +16,7 @@ public class Product {
   @Column(length=120) private String store;
   @Column(precision=12, scale=2) private BigDecimal price;
   @Column(length=40) private String availability;
+  @Column(length=2048) private String imageUrl;
   @Column(nullable=false) private Instant createdAt=Instant.now();
 
   protected Product() {}
@@ -24,7 +25,7 @@ public class Product {
   }
   void update(ProductDtos.CreateProductRequest r){
     name=r.name(); url=r.url()==null?"":r.url(); note=r.note();
-    store=r.store(); price=r.price(); availability=r.availability();
+    store=r.store(); price=r.price(); availability=r.availability(); imageUrl=r.imageUrl();
   }
   public UUID getId(){return id;}
   public Loadout getLoadout(){return loadout;}
@@ -33,6 +34,7 @@ public class Product {
   public String getStore(){return store;}
   public BigDecimal getPrice(){return price;}
   public String getAvailability(){return availability;}
+  public String getImageUrl(){return imageUrl;}
   public String getNote(){return note;}
   public Instant getCreatedAt(){return createdAt;}
 }

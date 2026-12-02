@@ -5,7 +5,7 @@ import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
 import java.util.*;
 public interface LoadoutRepository extends JpaRepository<Loadout,UUID>{
-  @Query("select l from Loadout l join fetch l.owner u where (l.draft is null or l.draft=false) and (u.privateProfile is null or u.privateProfile=false)")
+  @Query("select l from Loadout l join fetch l.owner u where (l.draft is null or l.draft=false) and (l.privateVisibility is null or l.privateVisibility=false) and (u.privateProfile is null or u.privateProfile=false)")
   List<Loadout> findPublic();
   @EntityGraph(attributePaths="owner")
   List<Loadout> findByOwnerIdOrderByCreatedAtDescIdAsc(UUID id);

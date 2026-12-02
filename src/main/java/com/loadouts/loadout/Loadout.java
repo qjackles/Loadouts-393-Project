@@ -12,7 +12,10 @@ public class Loadout {
   @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="owner_id",nullable=false) private User owner;
   @Column(nullable=false) private Instant createdAt=Instant.now();
   private Boolean draft;
+  private Boolean privateVisibility;
   public boolean isDraft(){return Boolean.TRUE.equals(draft);}
+  public boolean isPrivateVisibility(){return Boolean.TRUE.equals(privateVisibility);}
+  public void setPrivateVisibility(boolean value){this.privateVisibility=value;}
   public void update(String title,String description,String category,boolean draft){
     this.title=title;this.description=description;this.category=category;this.draft=draft;
   }

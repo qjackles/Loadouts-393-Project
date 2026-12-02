@@ -30,6 +30,11 @@ public class LoadoutController {
   @PutMapping("/{id}") public LoadoutResponse update(@PathVariable UUID id,@RequestBody CreateLoadoutRequest body,HttpServletRequest request){
     return service.update(id,actor(request),body);
   }
+  public record VisibilityRequest(String visibility) {}
+  @PatchMapping("/{id}/visibility") public LoadoutResponse visibility(@PathVariable UUID id,
+      @RequestBody VisibilityRequest body,HttpServletRequest request){
+    return service.setVisibility(id,actor(request),body==null?null:body.visibility());
+  }
   @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
   public void delete(@PathVariable UUID id,HttpServletRequest request){service.delete(id,actor(request));}
   @GetMapping("/{id}/suggestions") public List<LoadoutResponse> suggestions(@PathVariable UUID id,HttpServletRequest request){
