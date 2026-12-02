@@ -75,6 +75,34 @@ class Demo2IntegrationTest {
     find(path+"/community",null).andExpect(status().isNotFound());
   }
 
+  @Test void ownerCanPublishDraftAndChangeVisibilityWhileOnlyVisitorsReact() throws Exception {
+    var owner=register();var visitor=register();
+    String title="Visibility-"+UUID.randomUUID();
+    String id=loadout(owner,title,"Technology",true,List.of(Map.of("name","Sensor")));
+    String path="/api/loadouts/"+id;
+    find(path,owner.session()).andExpect(jsonPath("$.visibility").value("private"));
+    send(patch(path+"/visibility"),visitor.session(),Map.of("visibility","public")).andExpect(status().isNotFound());
+    send(patch(path+"/visibility"),owner.session(),Map.of("visibility","hidden")).andExpect(status().isBadRequest());
+    send(patch(path+"/visibility"),owner.session(),Map.of("visibility","public"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.draft").value(false))
+        .andExpect(jsonPath("$.visibility").value("public")).andExpect(jsonPath("$.publiclyVisible").value(true));
+    find(path,visitor.session()).andExpect(status().isOk());
+    mvc.perform(put(path+"/like").session(owner.session())).andExpect(status().isForbidden());
+    mvc.perform(put(path+"/bookmark").session(owner.session())).andExpect(status().isForbidden());
+    mvc.perform(put(path+"/like").session(visitor.session())).andExpect(status().isNoContent());
+    mvc.perform(put(path+"/bookmark").session(visitor.session())).andExpect(status().isNoContent());
+    send(patch(path+"/visibility"),owner.session(),Map.of("visibility","private"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.draft").value(false))
+        .andExpect(jsonPath("$.visibility").value("private"));
+    find(path,visitor.session()).andExpect(status().isNotFound());
+    find("/api/loadouts?q="+title,null).andExpect(jsonPath("$",hasSize(0)));
+    find("/api/loadouts/bookmarks",visitor.session()).andExpect(jsonPath("$",hasSize(0)));
+    send(patch(path+"/visibility"),owner.session(),Map.of("visibility","public"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.publiclyVisible").value(true));
+    find(path+"/community",visitor.session()).andExpect(jsonPath("$.likes").value(1))
+        .andExpect(jsonPath("$.bookmarked").value(true));
+  }
+
   @Test void productPricesDistinguishUnknownAndZeroAndTotalsFollowEdits() throws Exception {
     var owner=register();
     String id=loadout(owner,"Priced-"+UUID.randomUUID(),"Cooking",false,List.of(
@@ -156,7 +184,6 @@ class Demo2IntegrationTest {
     mvc.perform(put(p+"/like")).andExpect(status().isUnauthorized());
     mvc.perform(put(p+"/bookmark")).andExpect(status().isUnauthorized());
     send(post(p+"/comments"),null,Map.of("body","Anonymous")).andExpect(status().isUnauthorized());
-    send(post(p+"/reviews"),null,Map.of("body","Anonymous")).andExpect(status().isUnauthorized());
     mvc.perform(put(p+"/like").session(visitor.session()).header("Origin","https://cross.example"))
         .andExpect(status().isForbidden());
     mvc.perform(put(p+"/like").session(visitor.session())).andExpect(status().isNoContent());
@@ -165,16 +192,19 @@ class Demo2IntegrationTest {
     find("/api/loadouts/bookmarks",visitor.session()).andExpect(jsonPath("$[*].id",contains(id)));
     find("/api/loadouts/bookmarks",owner.session()).andExpect(jsonPath("$",hasSize(0)));
     send(post(p+"/comments"),visitor.session(),Map.of("body","Great for beginners")).andExpect(status().isCreated());
-    send(post(p+"/reviews"),visitor.session(),Map.of("body","Good starter gear")).andExpect(status().isCreated());
-    send(post(p+"/reviews"),visitor.session(),Map.of("body","   ")).andExpect(status().isBadRequest());
+    send(post(p+"/comments"),owner.session(),Map.of("body","Creator note")).andExpect(status().isCreated());
+    send(post(p+"/reviews"),visitor.session(),Map.of("body","No longer supported")).andExpect(status().isNotFound());
     find(p+"/community",visitor.session()).andExpect(jsonPath("$.likes").value(1))
+        .andExpect(jsonPath("$.bookmarks").value(1))
         .andExpect(jsonPath("$.liked").value(true)).andExpect(jsonPath("$.bookmarked").value(true));
     find(p+"/community",null).andExpect(jsonPath("$.liked").value(false)).andExpect(jsonPath("$.bookmarked").value(false))
         .andExpect(jsonPath("$.comments[0].body").value("Great for beginners"))
-        .andExpect(jsonPath("$.reviews[0].body").value("Good starter gear"));
+        .andExpect(jsonPath("$.comments[1].body").value("Creator note"))
+        .andExpect(jsonPath("$.reviews").doesNotExist());
     mvc.perform(delete(p+"/like").session(visitor.session())).andExpect(status().isNoContent());
     mvc.perform(delete(p+"/bookmark").session(visitor.session())).andExpect(status().isNoContent());
-    find(p+"/community",null).andExpect(jsonPath("$.likes").value(0));
+    find(p+"/community",null).andExpect(jsonPath("$.likes").value(0))
+        .andExpect(jsonPath("$.bookmarks").value(0));
     find("/api/loadouts/bookmarks",visitor.session()).andExpect(jsonPath("$",hasSize(0)));
   }
 

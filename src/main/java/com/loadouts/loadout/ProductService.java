@@ -60,6 +60,14 @@ public class ProductService {
             || uri.getHost()==null || uri.getUserInfo()!=null) throw new IllegalArgumentException();
       }catch(IllegalArgumentException ex){throw new IllegalArgumentException("Product link must be a valid http or https URL.");}
     }
+    String imageUrl=optional(r.imageUrl(),"Product image link",2048);
+    if(imageUrl!=null){
+      try{
+        URI uri=URI.create(imageUrl);
+        if(uri.getScheme()==null || !Set.of("http","https").contains(uri.getScheme().toLowerCase(Locale.ROOT))
+            || uri.getHost()==null || uri.getUserInfo()!=null)throw new IllegalArgumentException();
+      }catch(IllegalArgumentException ex){throw new IllegalArgumentException("Product image link must be a valid http or https URL.");}
+    }
     BigDecimal price=r.price();
     if(price!=null){
       if(price.signum()<0 || price.compareTo(new BigDecimal("9999999999.99"))>0 || price.stripTrailingZeros().scale()>2)
@@ -70,7 +78,7 @@ public class ProductService {
     if(availability!=null && !Set.of("In stock","Out of stock").contains(availability))
       throw new IllegalArgumentException("Unsupported availability.");
     return new CreateProductRequest(name,url,optional(r.note(),"Product note",1000),
-        optional(r.store(),"Storefront",120),price,availability);
+        optional(r.store(),"Storefront",120),price,availability,imageUrl);
   }
   public static String optional(String value,String label,int limit){
     if(value==null || value.isBlank()) return null;
@@ -79,6 +87,6 @@ public class ProductService {
     return trimmed;
   }
   private static ProductResponse response(Product p){
-    return new ProductResponse(p.getId(),p.getName(),p.getUrl(),p.getNote(),p.getStore(),p.getPrice(),p.getAvailability());
+    return new ProductResponse(p.getId(),p.getName(),p.getUrl(),p.getNote(),p.getStore(),p.getPrice(),p.getAvailability(),p.getImageUrl());
   }
 }

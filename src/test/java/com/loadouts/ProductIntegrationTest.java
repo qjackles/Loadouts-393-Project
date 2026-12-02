@@ -28,6 +28,15 @@ class ProductIntegrationTest {
       .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
     String path="/api/loadouts/"+mapper.readTree(body).get("id").asText()+"/products";
 
+    mvc.perform(post("/api/product-metadata").contentType(MediaType.APPLICATION_JSON)
+      .content("{\"url\":\"https://example.com/item\"}"))
+      .andExpect(status().isUnauthorized());
+    mvc.perform(post("/api/product-metadata").session(owner).contentType(MediaType.APPLICATION_JSON)
+      .content("{\"url\":\"http://127.0.0.1/admin\"}"))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("unsupported"))
+      .andExpect(jsonPath("$.missingFields[0]").value("name"));
+    mvc.perform(get(path).session(owner)).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+
     mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
       .content("{\"name\":\"Skillet\",\"url\":\"https://example.com/skillet\"}"))
       .andExpect(status().isUnauthorized());
@@ -36,7 +45,7 @@ class ProductIntegrationTest {
       .andExpect(status().isBadRequest());
 
     String product=mvc.perform(post(path).session(owner).contentType(MediaType.APPLICATION_JSON)
-      .content("{\"name\":\"Skillet\",\"url\":\"https://example.com/skillet\",\"note\":\"My favorite pan\"}"))
+      .content("{\"name\":\"Skillet\",\"url\":\"https://example.com/skillet\",\"imageUrl\":\"https://example.com/skillet.jpg\",\"note\":\"My favorite pan\"}"))
       .andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("Skillet"))
       .andReturn().getResponse().getContentAsString();
     String productId=mapper.readTree(product).get("id").asText();
@@ -50,6 +59,7 @@ class ProductIntegrationTest {
       .andExpect(status().isForbidden());
     mvc.perform(get(path)).andExpect(status().isOk())
       .andExpect(jsonPath("$[0].url").value("https://example.com/skillet"))
+      .andExpect(jsonPath("$[0].imageUrl").value("https://example.com/skillet.jpg"))
       .andExpect(jsonPath("$[0].note").value("My favorite pan"));
     mvc.perform(delete(path+"/"+productId)).andExpect(status().isUnauthorized());
     mvc.perform(delete(path+"/"+productId).session(other)).andExpect(status().isForbidden());
