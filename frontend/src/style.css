@@ -20,7 +20,7 @@
 .metadata-lookup{margin:-6px 0 20px}.metadata-lookup>.fine{margin:8px 0}.metadata-preview{border:1px solid #cbd5bf;background:#f1f4ec;border-radius:7px;padding:15px;overflow-wrap:anywhere;margin-top:12px;font-size:12px}.metadata-preview>p{line-height:1.6}.metadata-preview img{display:block;max-width:160px;max-height:160px;object-fit:contain;margin:10px 0}.metadata-preview dl{display:grid;grid-template-columns:70px minmax(0,1fr);gap:7px 12px}.metadata-preview dt{color:var(--muted)}.metadata-preview dd{margin:0;overflow-wrap:anywhere}
 @media(max-width:640px){.products-heading{align-items:start;flex-direction:column}.product-card{padding:15px;gap:11px}.product-form{padding:20px}}
 
-/* Demo 2 controls */
+/* Loadout controls */
 .auth-dialog { border: 1px solid var(--line); color: var(--ink); margin: auto; max-height: 90dvh; max-width: calc(100% - 32px); }
 .auth-dialog::backdrop { background: #202b226e; backdrop-filter: blur(5px); }
 .action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

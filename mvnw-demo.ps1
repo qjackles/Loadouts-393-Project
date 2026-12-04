@@ -22,5 +22,5 @@ if (-not $env:JAVA_HOME) {
   $ErrorActionPreference = 'Stop'
   if ($settings -match 'java.home\s*=\s*([^\r\n]+)') { $env:JAVA_HOME = $Matches[1].Trim() }
 }
-if ($Test) { & $maven test } else { & $maven spring-boot:run '-Dspring-boot.run.profiles=demo' }
+if ($Test) { & $maven clean test } else { & $maven spring-boot:run '-Dspring-boot.run.profiles=demo' }
 exit $LASTEXITCODE
